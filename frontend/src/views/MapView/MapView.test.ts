@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { reactive } from 'vue'
 
 import { fetchMap, generateMap, parseMapData } from '@/api/mapAPI'
@@ -134,7 +134,7 @@ describe('map store requests', () => {
 describe('map page modes', () => {
   it('shows explicitly labeled sample data without requests or store contamination', async () => {
     route.query = { demo: 'sample' }
-    const wrapper = mount(MapView)
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
     expect(wrapper.text()).toContain('Sample demo with fictional locations and evidence.')
     expect(wrapper.text()).toContain('Willowbrook')
     expect(wrapper.get('.generate-button').attributes('disabled')).toBeDefined()
@@ -149,7 +149,7 @@ describe('map page modes', () => {
     fetchMock.mockImplementation(async () =>
       Response.json({ nodes: [], edges: [], source_segment_count: 0 }),
     )
-    const wrapper = mount(MapView)
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
     expect(wrapper.text()).toContain('Loading the geographic map')
     await flushPromises()
     expect(wrapper.text()).toContain('No geographic map yet')
@@ -165,6 +165,25 @@ describe('map page modes', () => {
     await wrapper.get('.generate-button').trigger('click')
     await flushPromises()
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('POST')
+    wrapper.unmount()
+  })
+
+  it('explains the audio, timeline, map steps and links to the timeline when the map is empty', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ nodes: [], edges: [], source_segment_count: 0 }),
+    )
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('No geographic map yet')
+    expect(wrapper.findAll('.empty-steps li').map((step) => step.text())).toEqual([
+      "Record or upload a session's audio.",
+      'Generate the timeline on the Timeline page.',
+      'Come back here and click Generate Map.',
+    ])
+    const link = wrapper.getComponent(RouterLinkStub)
+    expect(link.text()).toBe('Go to the timeline')
+    expect(link.props('to')).toEqual({ name: 'timeline' })
     wrapper.unmount()
   })
 
@@ -184,7 +203,7 @@ describe('map page modes', () => {
       source_segment_count: 2,
     }
     fetchMock.mockImplementation(async () => Response.json(realData))
-    const wrapper = mount(MapView)
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
     const willowbrook = wrapper
       .findAll('li button')
       .find((button) => button.text() === 'Willowbrook')!
@@ -207,7 +226,7 @@ describe('map page modes', () => {
 
   it('shows backend errors without silently substituting the fixture', async () => {
     fetchMock.mockResolvedValue(Response.json({ detail: 'Not Found' }, { status: 404 }))
-    const wrapper = mount(MapView)
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('not available on this backend yet')
     expect(wrapper.text()).not.toContain('Willowbrook')
