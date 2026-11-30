@@ -12,6 +12,15 @@ const mapStore = useMapStore()
 const sampleMode = computed(() => route.query.demo === 'sample')
 const busy = computed(() => mapStore.loading || mapStore.generating)
 const displayedMap = computed(() => (sampleMode.value ? mapSample : mapStore.mapData))
+const generatedWithoutPlaces = computed(
+  () =>
+    !sampleMode.value &&
+    !!mapStore.mapData?.generated_at &&
+    mapStore.mapData.source_segment_count > 0 &&
+    !mapStore.mapData.nodes.length &&
+    !mapStore.mapData.edges.length,
+)
+const sourceEventCount = computed(() => mapStore.mapData?.source_segment_count ?? 0)
 
 // Explicit URL opt-in permits opening the demo without requesting /map.
 // Sample data never enters the Pinia store or the API client.
@@ -77,6 +86,17 @@ function setSampleMode(sample: boolean): void {
       <p>{{ mapStore.error }}</p>
       <button type="button" @click="mapStore.loadMap">Retry loading</button>
       <p>You can also choose Show sample demo to preview invented data.</p>
+    </section>
+
+    <section v-else-if="generatedWithoutPlaces" class="status-panel">
+      <h2>No places found</h2>
+      <div class="empty-actions">
+        <p>
+          The map was generated from {{ sourceEventCount }} timeline
+          {{ sourceEventCount === 1 ? 'event' : 'events' }}, but no places were found.
+        </p>
+        <RouterLink class="button-link" :to="{ name: 'timeline' }">Go to the timeline</RouterLink>
+      </div>
     </section>
 
     <section
