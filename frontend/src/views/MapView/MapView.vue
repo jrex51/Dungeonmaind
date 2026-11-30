@@ -78,6 +78,19 @@ function setSampleMode(sample: boolean): void {
     </section>
 
     <section
+      v-else-if="!sampleMode && mapStore.error && mapStore.errorSource === 'generate'"
+      class="status-panel error-panel"
+      role="alert"
+    >
+      <h2>Could not generate the map</h2>
+      <p>{{ mapStore.error }}</p>
+      <div class="empty-actions">
+        <p>If the backend is running, make sure the timeline has been generated first.</p>
+        <button type="button" @click="mapStore.generateMap">Retry generating</button>
+      </div>
+    </section>
+
+    <section
       v-else-if="!sampleMode && mapStore.error"
       class="status-panel error-panel"
       role="alert"

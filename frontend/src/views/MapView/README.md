@@ -6,7 +6,11 @@ The campaign map uses the existing `MapData` contract and has a sample demo with
 
 - `/map` loads session data with GET `/map`. It never generates automatically.
 - **Generate Map** sends one bodyless POST `/map/generate`. Loading/generating disable API actions and the mode switch; overlapping requests are prevented.
-- Missing APIs, network errors, and unsupported responses show an explicit error with **Retry loading**. They never trigger a sample fallback.
+- Errors never trigger a sample fallback. The error panel depends on which request failed:
+  - Loading (GET `/map`): missing APIs, network errors, and unsupported responses show **Could not retrieve the geographic map** with the error and **Retry loading**.
+  - Generating (POST `/map/generate`): the page shows **Could not generate the map** with the error, a reminder to check that the timeline has been generated, and **Retry generating**, which sends the POST again.
+
+  While either error is shown, the error panel replaces the map, even if a previous map is still stored.
 - A map with no nodes or edges shows one of two empty states, chosen by `generated_at` and `source_segment_count`:
   - `generated_at` missing or `null`, or `source_segment_count` 0: the map has never been generated, was cleared with the session, or was generated from an empty timeline. The page shows **No geographic map yet** with the audio → timeline → map steps.
   - `generated_at` set and `source_segment_count` above 0: generation read timeline events but found no places. The page shows **No places found** with the number of timeline events it read.

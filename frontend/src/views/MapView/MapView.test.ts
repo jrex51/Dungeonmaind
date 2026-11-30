@@ -125,6 +125,20 @@ describe('map store requests', () => {
     },
   )
 
+  it('records which action failed and resets it on the next action', async () => {
+    const store = useMapStore()
+    fetchMock.mockResolvedValueOnce(Response.json({ detail: 'Not Found' }, { status: 404 }))
+    await store.loadMap()
+    expect(store.errorSource).toBe('load')
+    fetchMock.mockResolvedValueOnce(Response.json({ detail: 'Failed' }, { status: 500 }))
+    await store.generateMap()
+    expect(store.errorSource).toBe('generate')
+    fetchMock.mockResolvedValueOnce(Response.json(mapSample))
+    await store.loadMap()
+    expect(store.errorSource).toBeNull()
+    expect(store.error).toBeNull()
+  })
+
   it('clears error and busy state after retrying a failed generation', async () => {
     const store = useMapStore()
     fetchMock.mockResolvedValueOnce(
@@ -310,6 +324,45 @@ describe('map page modes', () => {
     expect(wrapper.text()).not.toContain('Real session place')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(useMapStore().mapData).toEqual(realData)
+    wrapper.unmount()
+  })
+
+  it('explains a failed generation and retries the POST', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({ nodes: [], edges: [], source_segment_count: 0, generated_at: null }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ detail: 'Map generation failed; previous map retained' }, { status: 500 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          nodes: [],
+          edges: [],
+          source_segment_count: 2,
+          generated_at: '2026-11-30T10:00:00+00:00',
+        }),
+      )
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    await wrapper.get('.generate-button').trigger('click')
+    await flushPromises()
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toContain('Could not generate the map')
+    expect(alert.text()).toContain('Map generation failed; previous map retained')
+    expect(alert.text()).toContain(
+      'If the backend is running, make sure the timeline has been generated first.',
+    )
+    expect(alert.text()).not.toContain('Could not retrieve the geographic map')
+    expect(alert.text()).not.toContain('Retry loading')
+    const retry = alert.get('button')
+    expect(retry.text()).toBe('Retry generating')
+    await retry.trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('POST')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('No places found')
     wrapper.unmount()
   })
 
