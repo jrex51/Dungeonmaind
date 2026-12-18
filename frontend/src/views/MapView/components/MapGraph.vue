@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import cytoscape, { type Core } from 'cytoscape'
 import type { MapData, MapEdge } from '@/api/mapAPI'
 import { buildMapLayout, formatSessionTime } from './mapGraph'
+import PartyJourney from './PartyJourney.vue'
 
 type Selection = { kind: 'node' | 'edge'; id: string }
 
@@ -72,6 +73,21 @@ function select(kind: Selection['kind'], id: string): void {
     }
   }
   selection.value = { kind, id }
+}
+
+async function jumpToLocation(id: string): Promise<void> {
+  select('node', id)
+  await nextTick()
+  const node = graph?.getElementById(id)
+  if (node?.length && !renderError.value) {
+    graph?.center(node)
+    container.value?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    container.value?.focus({ preventScroll: true })
+  } else {
+    // Evidence remains accessible even when directions cannot place a stop.
+    revealDetails()
+    detailsPanel.value?.focus({ preventScroll: true })
+  }
 }
 
 function revealDetails(): void {
@@ -312,6 +328,9 @@ onBeforeUnmount(destroyGraph)
           <button v-if="selection" type="button" @click="clearDetails">Clear selection</button>
         </div>
         <template v-if="selectedNode">
+          <p v-if="!mapLayout.areaByLocation.has(selectedNode.id)" role="status">
+            This stop has no reliable map position. Its journey evidence is still available below.
+          </p>
           <dl class="location-times" aria-label="Mentions and elapsed session times">
             <div>
               <dt>Mentions</dt>
@@ -347,6 +366,8 @@ onBeforeUnmount(destroyGraph)
         <p v-else>Select a location or relationship to read its evidence and session timestamps.</p>
       </section>
     </div>
+
+    <PartyJourney :data="data" @select-location="jumpToLocation" />
 
     <div class="map-index">
       <section
