@@ -33,11 +33,22 @@ export interface MapEdge {
   source_event_ids?: string[]
 }
 
+export interface MapJourneyMove {
+  id: string
+  edge_id?: string | null
+  source?: string | null
+  target: string
+  timestamp: number
+  evidence: string
+  source_event_ids?: string[]
+}
+
 export interface MapData {
   nodes: MapNode[]
   edges: MapEdge[]
   source_segment_count: number
   generated_at?: string | null
+  journey?: MapJourneyMove[] | null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -100,6 +111,23 @@ function isMapEdge(value: unknown): value is MapEdge {
   )
 }
 
+function isJourneyMove(value: unknown): value is MapJourneyMove {
+  return (
+    isRecord(value) &&
+    ['id', 'target'].every(
+      (key) => typeof value[key] === 'string' && (value[key] as string).trim().length > 0,
+    ) &&
+    ['edge_id', 'source'].every(
+      (key) =>
+        value[key] == null ||
+        (typeof value[key] === 'string' && (value[key] as string).trim().length > 0),
+    ) &&
+    isTimestamp(value.timestamp) &&
+    typeof value.evidence === 'string' &&
+    isOptionalStringArray(value.source_event_ids)
+  )
+}
+
 // #49 does not define a response envelope. Assume both endpoints return MapData
 // directly, including empty arrays when no map exists. Adapt this boundary when
 // the backend contract is final, rather than spreading wire-format assumptions.
@@ -111,7 +139,10 @@ export function parseMapData(value: unknown): MapData {
     !Array.isArray(value.edges) ||
     !value.edges.every(isMapEdge) ||
     !isCount(value.source_segment_count) ||
-    !isGeneratedAt(value.generated_at)
+    !isGeneratedAt(value.generated_at) ||
+    (value.journey !== undefined &&
+      value.journey !== null &&
+      (!Array.isArray(value.journey) || !value.journey.every(isJourneyMove)))
   ) {
     throw new Error(
       'The backend returned an unsupported map format. Please check the map API version.',
@@ -124,6 +155,31 @@ export function parseMapData(value: unknown): MapData {
     source_segment_count: value.source_segment_count,
   }
   if (value.generated_at !== undefined) map.generated_at = value.generated_at
+  if (value.journey === null) map.journey = null
+  if (Array.isArray(value.journey)) {
+    const moves = value.journey as MapJourneyMove[]
+    const travel = new Map(
+      map.edges.filter((edge) => edge.relation === 'travelled_to').map((edge) => [edge.id, edge]),
+    )
+    const nodeIds = new Set(map.nodes.map((node) => node.id))
+    if (
+      new Set(moves.map((move) => move.id)).size !== moves.length ||
+      moves.some((move) => {
+        if (move.source == null && move.edge_id == null) return !nodeIds.has(move.target)
+        const edge = move.edge_id ? travel.get(move.edge_id) : undefined
+        return (
+          !edge ||
+          edge.source !== move.source ||
+          edge.target !== move.target ||
+          !nodeIds.has(move.source ?? '') ||
+          !nodeIds.has(move.target)
+        )
+      })
+    ) {
+      throw new Error('The backend returned an unsupported journey format. Regenerate the map.')
+    }
+    map.journey = moves
+  }
   return map
 }
 

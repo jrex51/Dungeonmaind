@@ -201,6 +201,18 @@ class MapEdge(BaseModel):
     )
 
 
+class MapJourneyMove(BaseModel):
+    """One confirmed move or arrival; never an inferred connection between stops."""
+
+    id: str = Field(min_length=1)
+    edge_id: str | None = Field(default=None, min_length=1)
+    source: str | None = Field(default=None, min_length=1)
+    target: str = Field(min_length=1)
+    timestamp: float = Field(ge=0, allow_inf_nan=False)
+    evidence: str = Field(default="", max_length=2000)
+    source_event_ids: list[str] = Field(default_factory=list)
+
+
 class MapData(BaseModel):
     """The complete geographic map built from a session's transcription."""
 
@@ -211,6 +223,10 @@ class MapData(BaseModel):
     edges: list[MapEdge] = Field(
         default_factory=list,
     )
+
+    # None identifies a legacy snapshot without individual move history.
+    # [] means a newly generated map has no confirmed party movement.
+    journey: list[MapJourneyMove] | None = None
 
     source_segment_count: int = Field(
         default=0,
@@ -238,6 +254,20 @@ class MapData(BaseModel):
         )
         if unknown:
             raise ValueError(f"edges reference unknown node ids: {unknown}")
+        if self.journey is not None:
+            ids = [move.id for move in self.journey]
+            if len(ids) != len(set(ids)):
+                raise ValueError("journey move ids must be unique")
+            travel_edges = {edge.id: edge for edge in self.edges
+                            if edge.relation == SpatialRelation.travelled_to}
+            for move in self.journey:
+                if move.target not in known:
+                    raise ValueError("journey arrivals must reference known nodes")
+                if move.source is None and move.edge_id is None:
+                    continue  # A confirmed arrival without a known departure.
+                edge = travel_edges.get(move.edge_id)
+                if edge is None or (move.source, move.target) != (edge.source, edge.target):
+                    raise ValueError("journey moves must reference matching confirmed travel edges")
         return self
 
 
@@ -256,6 +286,8 @@ class MapResponse(BaseModel):
     edges: list[MapEdge] = Field(default_factory=list)
 
     source_segment_count: int = Field(default=0, ge=0)
+
+    journey: list[MapJourneyMove] | None = None
 
     total_nodes: int = Field(default=0, ge=0)
     total_edges: int = Field(default=0, ge=0)
