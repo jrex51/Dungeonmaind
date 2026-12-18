@@ -90,5 +90,31 @@ export const mapSample: MapData = {
       timestamp: 180,
     },
   ],
+  journey: [
+    {
+      id: 'sample-move-1',
+      edge_id: 'sample-crossing-travel',
+      source: 'sample-crossing',
+      target: 'sample-village',
+      timestamp: 10,
+      evidence: 'Sample: We rode from Emberford to Willowbrook.',
+    },
+    {
+      id: 'sample-move-2',
+      edge_id: 'sample-travel',
+      source: 'sample-village',
+      target: 'sample-forest',
+      timestamp: 120,
+      evidence: 'Sample: The party travelled from Willowbrook to the forest.',
+    },
+    {
+      id: 'sample-move-3',
+      edge_id: 'sample-abbey-travel',
+      source: 'sample-forest',
+      target: 'sample-abbey',
+      timestamp: 180,
+      evidence: 'Sample: We left Silverwood Forest and reached Moonfall Abbey at dusk.',
+    },
+  ],
   source_segment_count: 9,
 }
