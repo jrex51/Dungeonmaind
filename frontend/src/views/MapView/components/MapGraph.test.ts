@@ -43,6 +43,35 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('MapGraph', () => {
+  it('jumps from a chronological stop to its highlighted map marker', async () => {
+    const wrapper = mount(MapGraph, { props: { data: mapSample } })
+    const graph = instances[0]!
+    const center = vi.spyOn(graph, 'center')
+    await wrapper.get('[aria-label="Show Silverwood Forest on the map"]').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(graph.getElementById('sample-forest').hasClass('highlighted')).toBe(true)
+    expect(center).toHaveBeenCalled()
+    expect(wrapper.get('[aria-label="Selection details"]').text()).toContain('Silverwood Forest')
+  })
+
+  it('keeps unplaced journey stops accessible without inventing a position', async () => {
+    const data = structuredClone(mapSample)
+    data.journey = [
+      {
+        id: 'arrival',
+        target: 'sample-tower',
+        timestamp: 90,
+        evidence: 'We arrived at the tower.',
+      },
+    ]
+    const wrapper = mount(MapGraph, { props: { data } })
+    await wrapper.get('[aria-label="Show Old Watchtower on the map"]').trigger('click')
+    expect(wrapper.get('[aria-label="Selection details"]').text()).toContain(
+      'no reliable map position',
+    )
+    expect(instances[0]!.getElementById('sample-tower')).toHaveLength(0)
+  })
+
   it('synchronizes marker and dotted route taps with evidence, timestamps and keyboard buttons', async () => {
     const wrapper = mount(MapGraph, { props: { data: mapSample } })
     const graph = instances[0]!
@@ -181,6 +210,35 @@ describe('MapGraph', () => {
     expect(details.text()).toContain('Old Watchtower')
     expect(details.text()).toContain(mapSample.edges[1]!.evidence)
     expect(details.text()).toContain('00:01:30')
+  })
+
+  it('switches map areas when jumping from the journey to a distant stop', async () => {
+    const data = structuredClone(mapSample)
+    data.nodes.push(
+      { ...data.nodes[0]!, id: 'island', name: 'Island' },
+      { ...data.nodes[0]!, id: 'port', name: 'Port' },
+    )
+    data.edges.push({
+      id: 'island-north',
+      source: 'island',
+      target: 'port',
+      relation: 'north_of',
+      timestamp: 300,
+      evidence: 'The island is north of the port.',
+    })
+    data.journey!.push({
+      id: 'island-arrival',
+      target: 'island',
+      timestamp: 310,
+      evidence: 'We arrived at the island.',
+    })
+    const wrapper = mount(MapGraph, { props: { data } })
+    const original = instances[0]!
+    await wrapper.get('[aria-label="Show Island on the map"]').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(original.destroyed()).toBe(true)
+    expect(instances[1]!.getElementById('island').hasClass('highlighted')).toBe(true)
+    expect(wrapper.get('.details-panel h3').text()).toBe('Island')
   })
 
   it('switches independent areas and highlights the location selected through the index', async () => {

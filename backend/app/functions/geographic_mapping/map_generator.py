@@ -26,6 +26,7 @@ from app.base_models.map_models import (
     LocationKind,
     MapData,
     MapEdge,
+    MapJourneyMove,
     MapNode,
     SpatialRelation,
     make_edge_id,
@@ -194,7 +195,7 @@ def generate_map(
     located = [event for event in events if getattr(event, "locations", None)]
 
     if not located:
-        return MapData(source_segment_count=len(events), generated_at=generated_at)
+        return MapData(source_segment_count=len(events), generated_at=generated_at, journey=[])
 
     if documents is None:
         documents = load_transcript_documents()
@@ -310,6 +311,7 @@ def generate_map(
     # only an explicit, unconsumed departure for split departure/arrival text.
     pending_departure: tuple[str, str, str] | None = None
     seen_trips: set[tuple] = set()
+    journey: list[MapJourneyMove] = []
     historical_context = False
     party_context = False
 
@@ -320,6 +322,14 @@ def generate_map(
             return
         seen_trips.add(occurrence)
         edge_id = make_edge_id(source_id, SpatialRelation.travelled_to, target_id)
+        # The visual graph merges routes, but the journey keeps each confirmed
+        # occurrence. Never reconstruct chronology from an edge's first time.
+        move = MapJourneyMove(
+            id=f"move-{len(journey) + 1}", edge_id=edge_id,
+            source=source_id, target=target_id, timestamp=timestamp,
+            evidence=evidence[:2000], source_event_ids=sorted(set(event_ids)),
+        )
+        journey.append(move)
         if edge_id in edges:
             edges[edge_id].count += 1
             edges[edge_id].source_event_ids.extend(event_ids)
@@ -331,7 +341,12 @@ def generate_map(
                 source_event_ids=event_ids,
             )
 
+        return move
+
     for event in sorted(events, key=lambda e: e.start_time):
+        # A route followed by "we arrived" in the same timeline event is
+        # one confirmed stop, not two visits. Context never crosses events.
+        last_stop: MapJourneyMove | None = None
         event_names = list(dict.fromkeys(canonical(place) for place in event.locations))
         places = list(event_names)
         for name in event_names:
@@ -354,13 +369,16 @@ def generate_map(
         for sentence in transcript_sentences(text):
             historical_context = advance_historical_context(sentence, historical_context)
             if historical_context or REPORTED_OR_ABORTED.search(sentence):
+                last_stop = None
                 pending_departure = None
                 party_context = False
                 continue
             if not is_travel_event(event):
+                last_stop = None
                 continue
             endpoints = list(travel_endpoints(sentence, places, party_context=party_context))
             if not endpoints:
+                last_stop = None
                 pending_departure = None
                 party_context = False
                 continue
@@ -371,6 +389,7 @@ def generate_map(
                 # Multiple alternatives are ambiguous. Never choose an endpoint
                 # simply because it was the first/last place mentioned.
                 if len(origins) > 1 or len(destinations) > 1:
+                    last_stop = None
                     pending_departure = None
                     continue
                 if origins and destinations:
@@ -380,22 +399,41 @@ def generate_map(
                     if pending_departure and pending_departure[0] == source_id:
                         event_ids.insert(0, pending_departure[2])
                         evidence = pending_departure[1] + " " + sentence
-                    record_trip(source_id, target_id, evidence, event.start_time, event_ids,
+                    last_stop = record_trip(source_id, target_id, evidence, event.start_time, event_ids,
                                 (source_id, target_id, sentence, event.start_time))
                     pending_departure = None
                 elif origins:
+                    last_stop = None
                     pending_departure = (make_node_id(origins[0]), sentence, event.id)
                 elif destinations:
                     if pending_departure:
                         source_id, departure, source_event_id = pending_departure
                         target_id = make_node_id(destinations[0])
-                        record_trip(source_id, target_id, departure + " " + sentence,
+                        last_stop = record_trip(source_id, target_id, departure + " " + sentence,
                                     event.start_time, [source_event_id, event.id],
                                     (source_id, target_id, sentence, event.start_time))
+                    else:
+                        target_id = make_node_id(destinations[0])
+                        occurrence = (None, target_id, sentence, event.start_time)
+                        if last_stop is not None and last_stop.target == target_id:
+                            # Retain the arrival quote with the move it confirms.
+                            # Different targets, later events and fresh departures
+                            # still produce distinct stops.
+                            if sentence not in last_stop.evidence:
+                                last_stop.evidence = (last_stop.evidence + " " + sentence)[:2000]
+                        elif target_id in nodes and occurrence not in seen_trips:
+                            seen_trips.add(occurrence)
+                            last_stop = MapJourneyMove(
+                                id=f"move-{len(journey) + 1}", target=target_id,
+                                timestamp=event.start_time, evidence=sentence[:2000],
+                                source_event_ids=[event.id],
+                            )
+                            journey.append(last_stop)
                     pending_departure = None
 
             party_context = party_context_after(sentence, party_context)
             if not party_context:
+                last_stop = None
                 pending_departure = None
 
     for item in chain(nodes.values(), edges.values()):
@@ -404,6 +442,7 @@ def generate_map(
     return MapData(
         nodes=sorted(nodes.values(), key=lambda node: (-node.mentions, node.name)),
         edges=sorted(edges.values(), key=lambda edge: edge.timestamp),
+        journey=sorted(journey, key=lambda move: move.timestamp),
         source_segment_count=len(events),
         generated_at=generated_at,
     )

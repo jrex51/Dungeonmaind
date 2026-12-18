@@ -85,7 +85,11 @@ describe('map API boundary', () => {
   it('accepts omitted aliases and validates supplied aliases as a string array', () => {
     const node = mapSample.nodes[0]!
     expect(parseMapData(mapSample).nodes[0]?.aliases).toBeUndefined()
-    const withAliases = { ...mapSample, nodes: [{ ...node, aliases: ['the village'] }] }
+    const withAliases = {
+      ...mapSample,
+      journey: null,
+      nodes: [{ ...node, aliases: ['the village'] }],
+    }
     expect(parseMapData(withAliases).nodes[0]?.aliases).toEqual(['the village'])
     for (const aliases of ['the village', [42], null]) {
       expect(() => parseMapData({ ...mapSample, nodes: [{ ...node, aliases }] })).toThrow(
@@ -98,7 +102,7 @@ describe('map API boundary', () => {
     const source_event_ids = ['first', 'second']
     const node = { ...mapSample.nodes[0]!, source_event_ids }
     const edge = { ...mapSample.edges[0]!, source_event_ids }
-    const map = { ...mapSample, nodes: [node], edges: [edge] }
+    const map = { ...mapSample, journey: null, nodes: [node], edges: [edge] }
     expect(parseMapData(map)).toEqual(map)
     expect(parseMapData(mapSample).nodes[0]?.source_event_ids).toBeUndefined()
     expect(parseMapData(mapSample).edges[0]?.source_event_ids).toBeUndefined()
@@ -446,21 +450,24 @@ describe('map location requests', () => {
   it.each([
     { location: 'Watchtower', message: 'was not found on the current campaign map' },
     { location: 'shared', message: 'More than one location on the campaign map matches' },
-  ])('keeps the map interactive when "$location" cannot be resolved', async ({ location, message }) => {
-    route.query = { location }
-    fetchMock.mockResolvedValueOnce(Response.json(sessionMap))
-    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
-    await flushPromises()
-    const notice = wrapper.get('.map-page > [role="status"]')
-    expect(notice.text()).toContain(message)
-    expect(notice.text()).toContain(location)
-    expect(wrapper.find('[aria-pressed="true"]').exists()).toBe(false)
+  ])(
+    'keeps the map interactive when "$location" cannot be resolved',
+    async ({ location, message }) => {
+      route.query = { location }
+      fetchMock.mockResolvedValueOnce(Response.json(sessionMap))
+      const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+      await flushPromises()
+      const notice = wrapper.get('.map-page > [role="status"]')
+      expect(notice.text()).toContain(message)
+      expect(notice.text()).toContain(location)
+      expect(wrapper.find('[aria-pressed="true"]').exists()).toBe(false)
 
-    await wrapper.get('[aria-label="Unplaced locations"] button').trigger('click')
-    expect(wrapper.get('.details-panel h3').text()).toBe('Old Watchtower')
-    expect(fetchMock.mock.calls.map(([, options]) => options?.method)).toEqual(['GET'])
-    wrapper.unmount()
-  })
+      await wrapper.get('[aria-label="Unplaced locations"] button').trigger('click')
+      expect(wrapper.get('.details-panel h3').text()).toBe('Old Watchtower')
+      expect(fetchMock.mock.calls.map(([, options]) => options?.method)).toEqual(['GET'])
+      wrapper.unmount()
+    },
+  )
 
   it('reports equally named canonical nodes as ambiguous', async () => {
     route.query = { location: 'Old Watchtower' }
