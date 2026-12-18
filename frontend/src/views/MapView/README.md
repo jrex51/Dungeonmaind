@@ -37,6 +37,14 @@ The demo needs no **map** backend. Manual use still requires the player/session 
 
 The component rebuilds Cytoscape when the displayed area or data changes, refits on resize, and destroys the renderer and observer on unmount. Changing data modes resets selection.
 
+## Party’s journey (#79)
+
+The list below the map shows confirmed party moves and standalone arrivals in session order. Each entry has an elapsed transcript timestamp and expandable source evidence. Repeated trips remain separate entries. A standalone arrival has no invented departure or connecting route; separate trips are not automatically joined.
+
+Select either place in an entry to highlight and center its marker, switching map areas when needed. Stops without reliable directions remain selectable: their details explain why they cannot be positioned. Planned, cancelled, historical and NPC travel pass through the same source-evidence guards as map routes and do not become completed party moves.
+
+Older saved maps do not contain individual move history. Select **Generate Map** once to populate the list from the current timeline. The app never guesses chronology from aggregated routes or place mention counts. Timestamps identify supporting transcript events; they are not in-world travel durations or exact arrival times.
+
 ## API contract
 
 `src/api/mapAPI.ts` validates the fields used by the map.
@@ -45,9 +53,12 @@ Both GET and POST return a direct `MapData` JSON object synchronously; there is 
 
 | Object | Fields |
 | --- | --- |
-| MapData | `nodes: MapNode[]`, `edges: MapEdge[]`, `source_segment_count: number`, `generated_at?: string \| null` |
+| MapData | `nodes: MapNode[]`, `edges: MapEdge[]`, `source_segment_count: number`, `generated_at?: string \| null`, `journey?: MapJourneyMove[] \| null` |
 | MapNode | `id: string`, `name: string`, `mentions: number`, `first_seen: number`, `last_seen: number` |
+| MapJourneyMove | `id: string`, `target: string`, `source?: string \| null`, `edge_id?: string \| null`, `timestamp: number`, `evidence: string`, `source_event_ids?: string[]` |
 | MapEdge | `id: string`, `source: string`, `target: string`, `relation: MapRelation`, `evidence: string`, `timestamp: number` |
+
+`journey: null` (or missing) identifies a legacy snapshot. An empty array means generation found no confirmed movement. Moves with a departure reference a matching `travelled_to` edge; standalone arrivals omit both `source` and `edge_id`. Journey IDs are unique and the history is persisted with the map.
 
 Counts are nonnegative integers. Timestamps are finite, nonnegative numeric seconds relative to the session. IDs and source/target references are strings; evidence is plain text.
 
